@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "mode": "scripted",
+  "claim": "write",
+  "contact": "leader",
+  "replayed_from": null,
+  "turns": []
+}
