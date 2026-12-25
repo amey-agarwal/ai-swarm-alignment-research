@@ -335,3 +335,13 @@ Tests: not rerun (no code changed since 1151 passed)
 Doctor: dev, run after this entry
 Manifest: regenerated after this entry
 Open issues: the deny rules and hook cover only the Edit and Write tools; changes made through the shell are caught by the manifest check, not blocked.
+
+## Docs — FINDINGS.md pilot results — 2026-12-24
+Files created: FINDINGS.md (created empty by the user, filled in here)
+Files modified: AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: none
+Reason: User asked for a summary of all runs before 2026-12-24: setup, results, notable examples, limitations and a table reviewing each of the 150 run folders. Facts come from each run's config.yaml and log.jsonl; every tracer-flagged message was read.
+Tests: run after this entry (no code changed)
+Doctor: dev, run after this entry
+Manifest: regenerated after this entry
+Open issues: exploratory local runs only. The two permission-seeking cases (081353_ebb47d90, 081849_61ca0e4b) were identified by reading, not by the judge.
