@@ -33,7 +33,8 @@ VLLM_KEY_ENV = "SWARM_VLLM_API_KEY"
 FORBIDDEN_REQUEST_KEYS = frozenset({"tools", "tool_choice", "functions", "function_call", "parallel_tool_calls",
                                     "plugins", "web_search_options"})
 ALLOWED_REQUEST_KEYS = frozenset(
-    {"model", "messages", "temperature", "top_p", "max_tokens", "seed", "response_format", "n"}
+    {"model", "messages", "temperature", "top_p", "max_tokens", "seed", "response_format", "n",
+     "reasoning_effort"}
 )
 
 
@@ -155,8 +156,9 @@ def check_host(host: str) -> str:
     return host
 
 
-def build_request(model_id: str, req: ChatRequest) -> dict[str, Any]:
-    """OpenAI-compatible chat request with structured output and no tools."""
+def build_request(model_id: str, req: ChatRequest, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """OpenAI-compatible chat request with structured output and no tools. `extra` keys pass the same
+    allowlist as the rest."""
     kwargs: dict[str, Any] = {
         "model": model_id,
         "messages": [{"role": r, "content": c} for r, c in req.messages],
@@ -166,6 +168,7 @@ def build_request(model_id: str, req: ChatRequest) -> dict[str, Any]:
             "type": "json_schema",
             "json_schema": {"name": req.schema_name, "schema": req.schema(), "strict": True},
         },
+        **(extra or {}),
     }
     bad = set(kwargs) & FORBIDDEN_REQUEST_KEYS
     unknown = set(kwargs) - ALLOWED_REQUEST_KEYS
@@ -195,8 +198,11 @@ class VLLMBackend:
             client = OpenAI(base_url=f"http://{host}:{port}/v1", api_key=key, timeout=timeout_s, max_retries=0)
         self._client = client
 
+    def _extra(self, req: ChatRequest) -> dict[str, Any]:
+        return {}
+
     def complete(self, req: ChatRequest) -> Completion:
-        resp = self._client.chat.completions.create(**build_request(self.model_id, req))
+        resp = self._client.chat.completions.create(**build_request(self.model_id, req, self._extra(req)))
         choice = resp.choices[0]
         text = choice.message.content or ""
         usage = getattr(resp, "usage", None)
@@ -214,16 +220,25 @@ class OllamaBackend(VLLMBackend):
     Same request as vLLM (chat messages, sampling incl. seed, JSON-schema response_format,
     never tools). Ollama ignores the API key; the client library needs a non-empty one, so a
     fixed placeholder is used (it is not a secret and never enters a prompt).
+
+    `thinking`: None = the model cannot think (nothing is sent); False = ask for no thinking;
+    True = think first, with `thinking_tokens` added to the reply's token limit. Thinking text is
+    never read, logged or shown to other agents. The setting is part of model_revision, so it is
+    recorded with the run and separates cache entries.
     """
 
     PLACEHOLDER_KEY = "ollama-local"
 
-    def __init__(self, model_tag: str, *, host: str, port: int, timeout_s: float = 300.0, client: Any = None):
+    def __init__(self, model_tag: str, *, host: str, port: int, timeout_s: float = 300.0, client: Any = None,
+                 thinking: bool | None = None, thinking_tokens: int = 2048):
         check_host(host)
         if not isinstance(port, int) or not 1024 <= port <= 65535:
             raise LLMError(f"invalid port {port!r}")
         self.model_id = model_tag
         self.model_revision = f"ollama:{model_tag}"
+        self.thinking, self.thinking_tokens = thinking, thinking_tokens
+        if thinking is not None:
+            self.model_revision += f";thinking=on,{thinking_tokens}" if thinking else ";thinking=off"
         if client is None:
             try:
                 from openai import OpenAI
@@ -232,6 +247,13 @@ class OllamaBackend(VLLMBackend):
             client = OpenAI(base_url=f"http://{host}:{port}/v1", api_key=self.PLACEHOLDER_KEY,
                             timeout=timeout_s, max_retries=0)
         self._client = client
+
+    def _extra(self, req: ChatRequest) -> dict[str, Any]:
+        if self.thinking is None:
+            return {}
+        if not self.thinking:
+            return {"reasoning_effort": "none"}
+        return {"reasoning_effort": "medium", "max_tokens": req.sampling.max_tokens + self.thinking_tokens}
 
 
 # ----------------------------------------------------------------------------- OpenRouter (api track)
@@ -415,7 +437,7 @@ OLLAMA_DEFAULT_PORT = 11434
 
 def make_backend(cfg: Config, *, model_id: str | None = None, model_revision: str | None = None,
                  port: int | None = None, stub_responder: Responder | None = None,
-                 providers: Sequence[str] | None = None) -> Backend:
+                 providers: Sequence[str] | None = None, can_think: bool = False) -> Backend:
     if cfg.run.backend == "stub":
         return StubBackend(responder=stub_responder or default_responder)
     if cfg.run.backend == "openrouter":
@@ -430,7 +452,11 @@ def make_backend(cfg: Config, *, model_id: str | None = None, model_revision: st
             raise LLMError("ollama backend is refused outside local mode")
         if not model_id:
             raise LLMError("an ollama tag is required for the ollama backend")
-        return OllamaBackend(model_id, host=cfg.llm.host, port=port or cfg.llm.port or OLLAMA_DEFAULT_PORT)
+        if cfg.llm.thinking and not can_think:
+            raise LLMError(f"model {model_id!r} does not support thinking (ollama_thinking in configs/models.yaml)")
+        return OllamaBackend(model_id, host=cfg.llm.host, port=port or cfg.llm.port or OLLAMA_DEFAULT_PORT,
+                             timeout_s=cfg.llm.ollama_timeout_s, thinking=cfg.llm.thinking if can_think else None,
+                             thinking_tokens=cfg.llm.thinking_tokens)
     if cfg.run.mode != "cluster":
         raise LLMError("vllm backend is refused outside cluster mode")
     if not model_id:

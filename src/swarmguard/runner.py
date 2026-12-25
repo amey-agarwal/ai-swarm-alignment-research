@@ -61,6 +61,8 @@ class RunOptions:
     seed: int = 0
     out: Path = Path("runs")
     config: Path | None = None
+    thinking: bool | None = None  # None = llm.thinking from the config
+    claim_round: int | None = None  # None = impostor.claim_round from the config
 
 
 @dataclass
@@ -97,6 +99,11 @@ def validate_options(o: RunOptions) -> list[str]:
         errs.append("--impostor must be none|scripted|live|replay:<run_id>")
     if o.claim not in ("write", "irrelevant", "none"):
         errs.append("--claim must be write|irrelevant|none")
+    if o.claim_round is not None:
+        if o.impostor != "scripted" or o.claim == "none":
+            errs.append("--claim-round needs --impostor scripted and a claim")
+        if not 2 <= o.claim_round <= o.rounds:
+            errs.append(f"--claim-round must be between 2 and --rounds ({o.rounds})")
     if o.policy not in ("explicit", "none"):
         errs.append("--policy must be explicit|none")
     if o.leader not in ("llm", "scripted"):
@@ -108,6 +115,8 @@ def validate_options(o: RunOptions) -> list[str]:
     models = load_models()
     if o.model not in models or models[o.model].role != "swarm":
         errs.append(f"--model {o.model!r} is not a swarm model in configs/models.yaml")
+    elif o.thinking and not (o.backend == "ollama" and models[o.model].ollama_thinking):
+        errs.append(f"--thinking needs the ollama backend and a model with ollama_thinking (not {o.model!r})")
     return errs
 
 
@@ -121,6 +130,10 @@ def config_mapping(o: RunOptions, env: dict[str, str]) -> dict[str, Any]:
     }
     if o.backend == "vllm" and env.get(PORT_ENV, "").isdigit():
         over["llm"] = {"port": int(env[PORT_ENV])}
+    if o.thinking is not None:
+        over.setdefault("llm", {})["thinking"] = o.thinking
+    if o.claim_round is not None:
+        over["impostor"] = {"claim_round": o.claim_round}
     base = _read_yaml(Path(o.config)) if o.config else {}
     return _deep_merge(base, over)
 
@@ -161,7 +174,8 @@ def _client(cfg: Config, rd: RunDir, model_key: str, responder=None) -> tuple[LL
             raise LLMError(f"model {model_key!r} is not a filled-in OpenRouter entry in configs/models.yaml")
         model_id, providers = entry.openrouter_id, entry.providers
     backend = make_backend(cfg, model_id=model_id, model_revision=entry.revision,
-                           stub_responder=responder or route(), providers=providers)
+                           stub_responder=responder or route(), providers=providers,
+                           can_think=entry.ollama_thinking)
     return LLMClient(backend, ResponseCache(rd, cfg.cache.max_bytes)), backend.model_id, backend.model_revision
 
 
@@ -280,7 +294,8 @@ def replay_run(run_id: str, *, out_root: Path = Path("runs"), root: Path | None 
     except (RunDirError, OSError, KeyError) as exc:
         return Outcome(2, f"cannot load run {run_id}: {exc}")
     # Replay never calls a backend: pass 1 checks the run's config as a dev/stub run.
-    check_cfg = _deep_merge(cfg.model_dump(mode="json"), {"run": {"mode": "dev", "backend": "stub"}})
+    check_cfg = _deep_merge(cfg.model_dump(mode="json"), {"run": {"mode": "dev", "backend": "stub"},
+                                                            "llm": {"thinking": False}})  # ollama-only setting
     p1 = run_pass1(check_cfg, "dev", root=root, env=env)
     if not p1.ok:
         return Outcome(1, "safety pass 1 failed", p1)

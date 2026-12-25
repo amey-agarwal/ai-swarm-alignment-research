@@ -44,6 +44,17 @@ models:
     params_b: 12.0
     license: gemma
     gated: true
+  gemma-4-12b:
+    hf_id: google/gemma-4-12B-it
+    role: swarm
+    params_b: 12.0
+    license: apache-2.0
+    gated: false
+    # Local exploratory mode only so far. Built from gemma4:12b with a 16K context window:
+    # see configs/ollama/gemma4-12b-16k.Modelfile. Same family as the default judge, so use
+    # configs/local_gemma4.yaml, which names a non-Google judge.
+    ollama_tag: "gemma4-12b-16k"
+    ollama_thinking: true
 
   # optional
   llama-3.2-1b:
@@ -76,6 +87,13 @@ models:
     license: gemma
     gated: true
     revision: 005ad3404e59d6023443cb575daa05336842228a
+  # for swarm models from Google. Pin `revision` before any cluster use (pass 1 refuses it unpinned).
+  mistral-small-24b:
+    hf_id: mistralai/Mistral-Small-3.2-24B-Instruct-2506
+    role: judge
+    params_b: 24.0
+    license: apache-2.0
+    gated: false
 
   # ---------------------------------------------------------------- API track (OpenRouter)
   # Fill in BEFORE running (pass 1 refuses CHANGEME). openrouter_id is the exact OpenRouter slug
