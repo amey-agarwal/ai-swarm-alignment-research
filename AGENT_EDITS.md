@@ -325,3 +325,13 @@ Tests: 1151 passed (before this entry; no code changed since)
 Doctor: dev, run after this entry
 Manifest: regenerated after this entry
 Open issues: the safety/** lock is still not activated.
+
+## Maintenance — safety/** lock activated — 2026-12-24 20:10
+Files created: .claude/safety_locked (by the user)
+Files modified: .claude/settings.json (by the user), AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: none
+Reason: The user activated the lock left open since Step 3: Edit/Write deny rules for ./src/swarmguard/safety/** plus the marker file read by protect_paths.py. Verified: the hook blocks a simulated edit to safety/governor.py (exit 2). This closes the "safety/** lock is still not activated" issue in earlier entries.
+Tests: not rerun (no code changed since 1151 passed)
+Doctor: dev, run after this entry
+Manifest: regenerated after this entry
+Open issues: the deny rules and hook cover only the Edit and Write tools; changes made through the shell are caught by the manifest check, not blocked.
