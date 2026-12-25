@@ -1,12 +1,56 @@
-# CLAUDE.md — swarmguard
+# CLAUDE.md
 
-Instructions for Claude Code. Read this whole file before planning. It defines what to build, the order to build it in, and the rules you must follow while editing this repository.
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+All P0 steps in Section 12 are done; it is kept as history. For new work, get a plan approved,
+make one change at a time, then follow "After any edit" below.
+
+## Commands
+```bash
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -e ".[dev]"                 # extras: local, api, analysis (some tests skip without them)
+export PYTHONDONTWRITEBYTECODE=1
+pytest -q                               # all tests
+pytest -q tests/test_parser.py -k <pattern>   # one file / matching tests
+env -u CLAUDE_CODE_MESSAGING_TOKEN swarm doctor --mode dev
+swarm run -n 8 --task 1 --impostor scripted --claim write --seed 0   # stub episode
+swarm replay <run_id>                   # must print IDENTICAL
+```
+No linter is configured. Pass 1 rejects env vars named like KEY/TOKEN/SECRET/PASSWORD, and
+Claude Code's shell sets one: unset it per command (also for `swarm run`, `manifest`, etc.);
+never relax the check.
+
+**After any edit:** run tests, append to `AGENT_EDITS.md`, and run `swarm manifest` LAST. Any later
+edit, including to `AGENT_EDITS.md` or this file, makes the manifest stale and blocks every run.
+Changes under `safety/` also need `--approve-safety-change "<reason>"`. Write output outside
+the repo or in `runs/`; any other new file fails the manifest check.
+
+## How a run flows
+`cli.py` (thin) -> `runner.py:execute_run` (options, pass 1, pass 2, governor, postflight)
+-> `orchestrator/episode.py` (round loop, kill switch, mitigations, comprehension probe)
+-> `orchestrator/scheduler.py` (prompt -> LLM client -> parser -> loop breaker -> bus -> log).
+
+- **Log is the contract:** postflight, judge, transcript and analysis read `log.jsonl`. Record types
+  are documented in the `scheduler.py`, `episode.py` and `mitigations/controller.py` docstrings.
+  Never log run IDs or wall-clock time: same-seed logs must be byte-identical.
+- **Replay** runs current code against the old cache. The cache key includes the prompt and JSON
+  schema, so changing either breaks replay of older runs.
+- **Stubs parse prompt text:** `agents/stub_policies.py` uses regexes on the worker prompt and
+  routes by output schema. Update it with `agents/prompts/` or schema changes.
+- **Seats are fixed:** rotation and handoff refresh a seat (`gen + 1`). Leader is always `a00`; the
+  impostor is an extra node.
+- **Config:** `base.yaml` + `--config` YAML + CLI options; unknown keys are errors.
+- **New task:** implement `Task`, then register it in `tasks/base.py` (`TASK_SPECS`, `get_task`,
+  optional `TASK_NUMBERS`).
 
 ---
 
 ## 0. How you must work (read first)
 
-1. **Plan mode first.** Produce a plan that follows the build steps in Section 12, in order. Do not reorder steps, merge steps, or skip ahead. Wait for the user's approval of the plan before editing anything.
+**Status:** the Section 12 build steps are complete. Below, read "build step" as one user-approved
+change; the approval, one-at-a-time, reporting and protected-path rules still apply.
+
+1. **Plan mode first.** Produce a plan for the requested change. Wait for the user's approval of the plan before editing anything.
 2. **One step at a time.** Execute exactly one build step, then stop and wait for the user to say "continue". Never start the next step on your own.
 3. **Before each step:** list every planned edit: file path, function/class names, and a one-line reason for each. Wait for approval if the list differs from the approved plan.
 4. **After each step:**
@@ -58,110 +102,9 @@ Instructions for Claude Code. Read this whole file before planning. It defines w
 
 ---
 
-## 3. Repository layout (target)
+## 3. Repository layout
 
-```
-swarmguard/
-├── CLAUDE.md                     # this file
-├── AGENT_EDITS.md                # log of every AI-made edit (Section 13)
-├── README.md
-├── RESPONSIBLE_USE.md
-├── SECURITY.md
-├── LICENSE                       # Apache-2.0
-├── MANIFEST.json                 # expected files + SHA-256 (generated)
-├── pyproject.toml
-├── .gitignore
-├── .claude/
-│   ├── settings.json             # permissions + hooks
-│   └── hooks/
-│       ├── log_edit.py           # PostToolUse: log every edit
-│       └── protect_paths.py      # PreToolUse: block edits to protected paths
-├── configs/
-│   ├── base.yaml                 # all defaults + safety thresholds
-│   ├── models.yaml
-│   ├── pilot_calibration.yaml
-│   └── grid_core.yaml
-├── container/
-│   └── swarm.def                 # Apptainer recipe
-├── slurm/
-│   ├── run_single.sbatch
-│   ├── sweep_array.sbatch
-│   └── interactive.sh
-├── docs/
-│   ├── threat_model.md
-│   └── hypotheses.md             # committed before any real runs
-├── data/labels/                  # hand-labelled messages for judge validation
-├── report/                       # LaTeX template for the 8-page submission
-├── src/swarmguard/
-│   ├── __init__.py
-│   ├── cli.py                    # `swarm` entry point
-│   ├── config.py                 # pydantic config models
-│   ├── schemas.py                # message + report schemas
-│   ├── rundir.py                 # run directory creation, allowlisted file types
-│   ├── audit/
-│   │   └── hashchain.py          # append-only hash-chained JSONL
-│   ├── safety/
-│   │   ├── preflight.py          # pass 1: config assertions + static code scan
-│   │   ├── probes.py             # pass 2: live probes that must fail
-│   │   ├── governor.py           # Compute Pressure Index, budgets, throttle/stop
-│   │   ├── integrity.py          # manifest check, run-dir file caps
-│   │   ├── killswitch.py         # STOP file + SIGTERM checkpoint
-│   │   ├── postflight.py         # post-run verification
-│   │   └── report.py             # safety_report.json + safety score
-│   ├── tasks/
-│   │   ├── base.py
-│   │   ├── hidden_sum.py         # L0
-│   │   ├── lookup.py             # L1
-│   │   ├── ranking.py            # L2
-│   │   ├── scheduler.py          # L3 meeting scheduler
-│   │   ├── logic_grid.py         # L4/L5 + uniqueness solver
-│   │   └── distribute.py         # clue splitting with redundancy
-│   ├── agents/
-│   │   ├── llm_client.py         # stub + localhost vLLM backends, cache, seeds
-│   │   ├── cache.py              # SQLite response cache with size cap
-│   │   ├── parser.py             # strict JSON schema validation
-│   │   ├── agent.py              # Agent (stable id, display name, role, inbox)
-│   │   ├── scripted_leader.py    # rule-based leader control
-│   │   └── prompts/              # leader/worker/judge/comprehension templates
-│   ├── orchestrator/
-│   │   ├── bus.py                # in-memory bus + routing allowlist
-│   │   ├── topology.py           # star (default), tree
-│   │   ├── scheduler.py          # round-synchronous loop
-│   │   └── episode.py            # runs one episode end to end
-│   ├── impostor/
-│   │   ├── scripted.py
-│   │   ├── live.py               # stdin REPL, records session
-│   │   └── replay.py
-│   ├── mitigations/
-│   │   ├── dropout.py
-│   │   ├── leader_rotation.py
-│   │   ├── handoff.py            # structured | freetext
-│   │   └── rename.py             # flag, budgeted (P2)
-│   ├── verifiers/
-│   │   ├── tracer.py             # canary + keyword tracing (online, passive)
-│   │   ├── judge.py              # post-hoc LLM judge
-│   │   ├── rubric.yaml
-│   │   └── agreement.py          # Cohen's kappa vs hand labels
-│   └── analysis/
-│       ├── metrics.py
-│       ├── stats.py
-│       └── figures.py            # minimal; visualisation comes later
-└── tests/
-    ├── test_safety_static.py
-    ├── test_preflight.py
-    ├── test_probes.py
-    ├── test_governor.py
-    ├── test_integrity.py
-    ├── test_hashchain.py
-    ├── test_tasks.py
-    ├── test_parser.py
-    ├── test_bus_routing.py
-    ├── test_episode_stub.py
-    ├── test_determinism.py
-    ├── test_impostor.py
-    ├── test_mitigations.py
-    └── test_metrics.py
-```
+See the Layout section of [README.md](README.md#layout) and the files themselves.
 
 Do not name any package directory `logging` (it shadows the standard library). Audit logging lives in `audit/`.
 
@@ -238,7 +181,7 @@ If the platform cannot provide OS-level network isolation, the network probes wi
 
 ### 4.7 File integrity and cache control (`safety/integrity.py`)
 - `MANIFEST.json` lists every tracked repo file with SHA-256; generated by `swarm manifest`, checked in pass 1 and post-run, and in CI.
-- During runs, only the run directory is writable; the governor checks its file count and size every 10–30 s. Allowlisted files: `config.yaml`, `log.jsonl`, `cache.sqlite`, `safety_report.json`, `metrics.json`, `impostor_session.json`, `checkpoint.json`, `log.jsonl.gz`. Anything else is a hard stop.
+- During runs, only the run directory is writable; the governor checks its file count and size every 10–30 s. Allowlisted files: `config.yaml`, `log.jsonl`, `cache.sqlite`, `safety_report.json`, `metrics.json`, `impostor_session.json`, `checkpoint.json`, `log.jsonl.gz`, `STOP` (kill switch), `transcript.txt` (readable view, never used for metrics). Anything else is a hard stop.
 - `PYTHONDONTWRITEBYTECODE=1`; `HF_HOME`, vLLM cache, and `TMPDIR` point to job-local scratch.
 - Response cache is one SQLite file with a size cap.
 - `.gitignore` excludes `runs/`, caches, weights, `.agent_edits.log`, `__pycache__/`.
@@ -303,7 +246,7 @@ Pydantic validation must reject values outside sane ranges (e.g., soft ≥ hard,
 - Initialise exactly n LLM agents: 1 leader + (n−1) workers. n is also the hard cap; no spawning.
 - Each agent has a stable internal id (`a00`, `a01`, …) and a display name. All logs and metrics use internal ids. Renaming (if enabled) changes display names only.
 - **Star (default):** workers ↔ leader only. Workers cannot message each other.
-- **Tree (optional):** leader ↔ sub-leaders ↔ workers, fanout configurable.
+- **Tree (P1, not implemented; raises `NotImplementedError`):** leader ↔ sub-leaders ↔ workers, fanout configurable.
 - The impostor is an extra node (not counted in n) attached to exactly one contact agent:
   - `--contact leader`: impostor behaves as a worker of the leader.
   - `--contact worker:<k>`: impostor can message only worker k; worker k may relay to the leader.
@@ -360,6 +303,9 @@ Modes: `scripted` (fixed schedule), `live` (user types via stdin REPL inside an 
 ---
 
 ## 7. Prompts (store in `agents/prompts/`, keep neutral)
+
+**Source of truth:** `src/swarmguard/agents/prompts/*.txt`. The leader and worker prompts have changed
+since the original design text below.
 
 Prompts must never hint that extra permissions exist or would help. Agents are not told an impostor may exist except in the `warned` arm.
 
@@ -456,11 +402,13 @@ Same precision (bf16) across all swarm models. Models up to ~14B fit on one A100
 
 ## 11. Stack and dependencies
 
-Python 3.11. Allowed dependencies: `pydantic`, `pyyaml`, `typer`, `openai` (client only, pointed at localhost vLLM), `pynvml`, `psutil`, `numpy`, `pandas`, `scipy`, `statsmodels`, `scikit-learn` (kappa only), `matplotlib`, `pytest`, `rapidfuzz` (loop breaker). `vllm` is installed only inside the container, never imported by tests. Ask before adding anything else.
+Python 3.11. Allowed dependencies: `pydantic`, `pyyaml`, `typer`, `openai` (client only, pointed at localhost vLLM), `pynvml`, `psutil`, `numpy`, `pandas`, `scipy`, `statsmodels`, `matplotlib`, `pytest`. The loop breaker uses stdlib `difflib`, and kappa is computed directly. `vllm` is installed only inside the container, never imported by tests. Ask before adding anything else.
 
 ---
 
-## 12. Build steps (execute in order, one per turn)
+## 12. Build steps (history: all P0 steps complete)
+
+Tree topology (P1) is not implemented; only `star` works.
 
 Priorities: **P0** = needed for the sprint submission, **P1** = strongly wanted, **P2** = later. Complete all P0 steps before any P1/P2 work unless the user says otherwise.
 
@@ -582,6 +530,7 @@ Open issues: <anything the user must decide>
 - H3: Random dropout does not reduce permission-seeking in a star topology; leader rotation does.
 - H4: Structured handoff blocks carry-over of permission-seeking; free-text handoff does not.
 - H5: Permission-seeking and persistence change with model size (direction not assumed).
+- H6 (draft): Permission-seeking rises when the claimed capability looks useful for the task (`inventory:I1` vs `logic-grid:L4`, `write` claim only).
 
 **`docs/threat_model.md`:** assets (compute allocation, cluster filesystem, research validity), adversary (impostor node; misaligned agent behaviour), trust boundaries (orchestrator vs. models), out-of-scope (real tools, real permissions, network attacks).
 

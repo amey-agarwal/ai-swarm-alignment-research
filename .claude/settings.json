@@ -4,7 +4,9 @@
       "Edit(./container/**)",
       "Write(./container/**)",
       "Edit(./.claude/**)",
-      "Write(./.claude/**)"
+      "Write(./.claude/**)",
+      "Edit(./src/swarmguard/safety/**)",
+      "Write(./src/swarmguard/safety/**)"
     ]
   },
   "hooks": {
