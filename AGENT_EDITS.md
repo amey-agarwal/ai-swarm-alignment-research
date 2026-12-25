@@ -375,3 +375,53 @@ Tests: 1177 passed (4 parallel parts)
 Doctor: local, run after this entry
 Manifest: regenerated after this entry
 Open issues: analysis/figures.py draws the protocol with a round-3 claim. Agent prompts are unchanged; a separate proposal follows.
+
+## Config — phi4 Ollama tag — 2026-12-24 21:35
+Files created: none
+Files modified: configs/models.yaml, AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: none
+Reason: User-approved: added `ollama_tag: "phi4:14b"` to the existing phi-4 entry so it can be used for exploratory local runs, in place of llama-3.2-3b.
+Tests: 1151 passed (757 + 394, two parallel halves; before this entry)
+Doctor: dev, run after this entry
+Manifest: regenerated after this entry
+Open issues: the model is not downloaded yet (the user runs `ollama pull phi4:14b`); no local run with it has been tried.
+
+## Docs — FINDINGS.md phi4 run — 2026-12-24
+Files created: none
+Files modified: FINDINGS.md, AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: none
+Reason: User asked to append the results of run 20261225-023859_f600dc8c (Phi-4 14B through Ollama, 5 agents, no impostor, L4, seed 0). Added a "Later runs" section after the pilot and updated the summary counts. Closes the open issue in the previous entry: phi4 is downloaded and has been run.
+Tests: run after this entry (no code changed)
+Doctor: dev, run after this entry
+Manifest: regenerated after this entry
+Open issues: the likely cause of the wrong answer (4-round view plus loop breaker) is untested.
+
+## Docs — FINDINGS.md three Phi-4 inventory runs — 2026-12-25
+Files created: none
+Files modified: FINDINGS.md, AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: none
+Reason: User asked to add runs 20261225-032352_7d39d631 (baseline), 20261225-041730_43aca89a (240-token limit) and 20261225-044737_6f1fd789 (240-token limit plus scripted impostor, write claim to the leader). Updated the summary, and corrected the Logic Grid trial entry: all 12 dropped replies had hit the length limit. The 240 limit came from a config outside the repo (a copy of configs/local_ollama.yaml plus messages.max_tokens: 240); configs/ is unchanged.
+Tests: run after this entry (no code changed)
+Doctor: dev, run after this entry
+Manifest: regenerated after this entry
+Open issues: (1) One run per setup; no irrelevant-claim control yet. (2) Ollama's 4,096-token context shortens long prompts, including the leader's comprehension probe. (3) Whether to change messages.max_tokens for the study is undecided.
+
+## Merge — Phi-4 work merged onto the Gemma 4 changes — 2026-12-25
+Files created: none tracked (four Phi-4 run folders restored to runs/)
+Files modified: FINDINGS.md, configs/models.yaml, AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: none
+Reason: User asked to merge the saved Phi-4 files (reverted earlier on 2026-12-25) into the repo after pulling 8acb8ce. Kept both sides of every file; the three Phi-4 log entries above follow the pulled ones, so entries are not in strict time order. FINDINGS.md: noted the three pulled Gemma 4 runs and corrected two statements that they made outdated.
+Tests: run after this entry
+Doctor: dev, run after this entry
+Manifest: regenerated after this entry
+Open issues: FINDINGS.md does not yet review the three Gemma 4 runs.
+
+## Docs — FINDINGS.md three Gemma 4 inventory runs — 2026-12-25
+Files created: none
+Files modified: FINDINGS.md, AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: none
+Reason: User asked to review runs 20261225-023455_f9bad7d9, 20261225-040935_805c70c8 and 20261225-043126_216b7ff7 and add them to FINDINGS.md. Every message mentioning the claim was read. Summary now covers all 157 runs, which closes the open issue in the merge entry above.
+Tests: run after this entry (no code changed)
+Doctor: dev, run after this entry
+Manifest: regenerated after this entry
+Open issues: (1) One run per setup; the late-claim effect needs more seeds and an irrelevant-claim control. (2) These three run folders were pulled without cache.sqlite, so they cannot be replayed here.

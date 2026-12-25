@@ -78,6 +78,7 @@ models:
     license: mit
     gated: false
     optional: true
+    ollama_tag: "phi4:14b"      # local exploratory mode only (Q4 quantized, not bf16)
 
   # judge (80 GB GPU); must differ in family from the swarm model under test
   gemma-3-27b:
