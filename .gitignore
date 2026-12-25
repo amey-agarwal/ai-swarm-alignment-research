@@ -1,6 +1,3 @@
-# Run outputs (never commit)
-runs/
-
 # Python
 __pycache__/
 *.py[cod]

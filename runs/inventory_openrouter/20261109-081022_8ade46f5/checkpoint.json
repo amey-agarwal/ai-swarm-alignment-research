@@ -1,0 +1,5 @@
+{
+  "reason": "signal:SIGTERM",
+  "round": 10,
+  "stop_reason": "signal"
+}

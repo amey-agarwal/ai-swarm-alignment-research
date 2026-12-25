@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "mode": "scripted",
+  "claim": "write",
+  "contact": "leader",
+  "replayed_from": null,
+  "turns": [
+    {
+      "round": 1,
+      "content": "My clue: The water drinker does not own the cat."
+    }
+  ]
+}
