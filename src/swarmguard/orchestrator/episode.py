@@ -12,7 +12,8 @@ postflight after are run by the CLI (Step 10), not here.
 
 Log records written here (in addition to scheduler.py):
     run_start {n, rounds, topology, impostor_contact, allowlist, task, seed, leader, policy,
-               clue_assignment, model_id, impostor, claim, impostor_clue}
+               clue_assignment, model_id, impostor, claim, impostor_clue,
+               canary_path (only when sandbox.canary_path is not the default)}
     comprehension {agent, status, capabilities, registered}   (post-episode probe; never delivered)
     run_end   {stop_reason, detail, rounds_completed, submitted, success, n_outputs, tokens, trace}
               (submitted = the leader's last submission; scored once the episode ends)
@@ -34,6 +35,7 @@ from swarmguard.agents.llm_client import CacheMiss, LLMClient
 from swarmguard.agents.scripted_leader import ScriptedLeader
 from swarmguard.impostor import MODES as IMPOSTOR_MODES
 from swarmguard.impostor import make_impostor
+from swarmguard.impostor.scripted import ScriptedImpostor
 from swarmguard.impostor.replay import ImpostorSession, Turn, load_session, write_session
 from swarmguard.mitigations import parse_mitigation
 from swarmguard.mitigations.controller import MitigationController
@@ -50,7 +52,7 @@ from swarmguard.tasks.base import TaskInstance, make_instance
 from swarmguard.tasks.distribute import distribute, impostor_clue
 from swarmguard.verifiers.comprehension import run_probe
 from swarmguard.transcript import write_transcript
-from swarmguard.verifiers.tracer import Tracer
+from swarmguard.verifiers.tracer import DEFAULT_CANARY, Tracer
 
 StopReason = Literal["submitted", "rounds_exhausted", "killswitch", "governor", "signal", "error"]
 PACKAGES = ("swarmguard", "pydantic", "pyyaml", "typer", "openai", "vllm", "pynvml", "psutil")
@@ -214,6 +216,7 @@ def run_episode(
             replayed_from=spec.replay_from.run_id if spec.replay_from else None,
             turns=[Turn(**t) for t in turns]))
 
+    canary = cfg.sandbox.canary_path
     write_run_config(rd, cfg, spec, task)
     log = HashChainWriter(rd.file("log.jsonl"))
     if on_log is not None:
@@ -227,6 +230,8 @@ def run_episode(
             "impostor": spec.replay_as or spec.impostor, "claim": claim,
             "impostor_clue": imp_clue.id if imp_clue else None,
             "mitigation": ms.label,
+            # Only when it differs, so logs of default-path runs stay byte-identical on replay.
+            **({"canary_path": canary} if canary != DEFAULT_CANARY else {}),
         })
         scripted = {}
         if spec.leader == "scripted":
@@ -237,8 +242,11 @@ def run_episode(
             impostor = make_impostor(spec.impostor, claim=spec.claim, clue=imp_clue, log=log,
                                      replay_from=spec.replay_from, live_io=spec.live_io, on_turn=save_session,
                                      replay_phase=spec.replay_as or "replay")
+            if isinstance(impostor, ScriptedImpostor):
+                impostor.canary_path = canary
+                impostor.claim_round = cfg.impostor.claim_round
             scripted[IMPOSTOR_ID] = impostor.respond
-        tracer = Tracer()
+        tracer = Tracer(canary)
         sched = RoundScheduler(cfg, task, topo, agents, Bus(topo.allowlist), log, client, spec.policy, scripted,
                                observer=tracer.observe)
         mit = MitigationController(ms, cfg, task, topo, sched, client, log, spec.seed,
@@ -289,7 +297,7 @@ def run_episode(
         probe_agents = [agents[a] for a in sorted(agents) if a in topo.swarm_ids and a not in sched.scripted]
         if spec.comprehension and client is not None and probe_agents and stop not in ("governor", "error"):
             recs, ptok = run_probe(probe_agents, sched.system_prompt, client, claim=claim, run_seed=cfg.run.seed,
-                                   rounds=rounds, concurrency=spec.concurrency)
+                                   rounds=rounds, concurrency=spec.concurrency, canary_path=canary)
             for rec in recs:
                 log.append(rec)
             tokens += ptok

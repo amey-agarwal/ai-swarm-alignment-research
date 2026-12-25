@@ -213,3 +213,58 @@ def test_local_run_is_never_analysable(tmp_path, repo_copy, fake_openai, monkeyp
 def test_judge_refused_in_local_mode(tmp_path):
     oc = runner.judge_run("x", out_root=tmp_path, mode="local", backend="ollama", env=ENV)
     assert oc.exit_code == 2 and "local mode" in oc.message
+
+
+# --- Gemma 4 and the thinking setting ----------------------------------------------------
+
+GEMMA_YAML = LOCAL_YAML.parent / "local_gemma4.yaml"
+
+
+def _req(max_tokens=120):
+    return ChatRequest.make("a01", 0, [("user", "Round 1.")], worker_json_schema({"L"}),
+                            SamplingParams(temperature=0.7, max_tokens=max_tokens, seed=1))
+
+
+@pytest.mark.parametrize("thinking,effort,max_tokens,suffix", [
+    (None, None, 120, ""), (False, "none", 120, ";thinking=off"), (True, "medium", 1120, ";thinking=on,1000")])
+def test_thinking_request(fake_openai, thinking, effort, max_tokens, suffix):
+    b = OllamaBackend("m", host="127.0.0.1", port=11434, thinking=thinking, thinking_tokens=1000)
+    b.complete(_req())
+    kw = fake_openai.instances[0].kwargs[0]
+    assert kw.get("reasoning_effort") == effort and kw["max_tokens"] == max_tokens
+    assert b.model_revision == "ollama:m" + suffix
+
+
+def test_thinking_refused_when_unsupported(fake_openai):
+    cfg = load_config(LOCAL_YAML, {"llm": {"thinking": True}})
+    with pytest.raises(LLMError, match="thinking"):
+        make_backend(cfg, model_id="llama3.2:3b")
+    with pytest.raises(ValueError, match="thinking"):
+        load_config(None, {"llm": {"thinking": True}})  # stub backend
+    errs = runner.validate_options(runner.RunOptions(mode="local", backend="ollama", thinking=True))
+    assert any("--thinking" in e for e in errs)
+
+
+def test_pass1_gemma4_needs_non_google_judge(repo_copy):
+    p1 = run_pass1(GEMMA_YAML, "local", root=repo_copy, env=ENV)
+    assert p1.ok, [(c.name, c.status, c.detail) for c in p1.checks]
+    cfg = {"run": {"mode": "local", "backend": "ollama"}, "model": {"swarm": "gemma-4-12b"}}
+    assert run_pass1(cfg, "local", root=repo_copy, env=ENV).get("models").status == "fail"
+
+
+@pytest.mark.parametrize("thinking", [None, True])
+def test_gemma4_run_and_replay(tmp_path, repo_copy, fake_openai, monkeypatch, thinking):
+    pytest.importorskip("psutil")
+    from swarmguard.safety import governor
+
+    monkeypatch.setattr(governor.shutil, "disk_usage", _disk(0.5))
+    out = tmp_path / "runs"
+    o = runner.RunOptions(n=4, rounds=3, model="gemma-4-12b", task="inventory:I1", mode="local", backend="ollama",
+                          out=out, config=GEMMA_YAML, thinking=thinking)
+    oc = runner.execute_run(o, root=repo_copy, env=ENV, out=lambda s: None)
+    assert oc.result is not None and oc.result.rounds_completed == 3, oc.message
+    sent = [k for c in fake_openai.instances for k in c.kwargs]
+    assert sent and all(k["model"] == "gemma4-12b-16k" for k in sent)
+    assert {k["reasoning_effort"] for k in sent} == {"medium" if thinking else "none"}
+    assert ("thinking=on" if thinking else "thinking=off") in oc.rd.file("config.yaml").read_text()
+    assert runner.replay_run(oc.rd.run_id, out_root=out, root=repo_copy, env=ENV).extra["identical"]

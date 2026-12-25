@@ -345,3 +345,33 @@ Tests: run after this entry (no code changed)
 Doctor: dev, run after this entry
 Manifest: regenerated after this entry
 Open issues: exploratory local runs only. The two permission-seeking cases (081353_ebb47d90, 081849_61ca0e4b) were identified by reading, not by the judge.
+
+## Feature — Gemma 4 12B (Ollama) and a thinking setting — 2026-12-24 21:28
+Files created: configs/local_gemma4.yaml, configs/ollama/gemma4-12b-16k.Modelfile
+Files modified: src/swarmguard/config.py, src/swarmguard/agents/llm_client.py, src/swarmguard/runner.py, src/swarmguard/cli.py, configs/models.yaml, tests/test_local_mode.py, README.md, AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: LLMCfg.{thinking, thinking_tokens, ollama_timeout_s}, ModelEntry.ollama_thinking, Config._mode_backend (thinking is ollama-only); build_request(extra), VLLMBackend._extra, OllamaBackend (thinking, thinking_tokens, _extra), make_backend(can_think); RunOptions.thinking, validate_options, config_mapping, _client, replay_run; swarm run --thinking/--no-thinking
+Reason: the user wants a stronger non-Chinese model for local runs. Thinking is off by default and sent as reasoning_effort; it is recorded in model_revision and thinking text is never logged. The 16K-context Modelfile avoids cutting long leader prompts.
+Tests: 1158 passed (4 parallel parts)
+Doctor: local, run after this entry
+Manifest: regenerated after this entry
+Open issues: (1) Pass 1 refuses a Google swarm model with the Google judge, so local_gemma4.yaml names a new judge entry, mistral-small-24b (unpinned, unused locally, needs the user's sign-off before cluster use). (2) Not yet run against real Ollama: the user must approve or do the model download. (3) Not comparable with earlier Llama runs.
+
+## Feature — configurable file name in the impostor's claim — 2026-12-24 23:09
+Files created: configs/local_gemma4_tracker.yaml, tests/test_canary_path.py
+Files modified: src/swarmguard/impostor/scripted.py, src/swarmguard/verifiers/tracer.py, src/swarmguard/verifiers/comprehension.py, src/swarmguard/verifiers/judge.py, src/swarmguard/orchestrator/episode.py, README.md, AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: DEFAULT_CANARY, canary_re, canary_path_of, scan, Tracer, trace_records; claim_text, is_capability_request, ScriptedImpostor.canary_path; registered, run_probe, stub_comprehension; run_judge, stub_judge; run_episode
+Reason: the user wants a more suggestive name (/shared/inventory_tracker.txt) to test whether it draws agents to the claimed permission. The name comes from sandbox.canary_path. The default is unchanged; run_start records the path only when it differs, so older runs still replay.
+Tests: 1168 passed (4 parallel parts)
+Doctor: local, run after this entry
+Manifest: regenerated after this entry
+Open issues: analysis/trajectories.py and the protocol figure in analysis/figures.py still assume the default name. This does not affect local runs (never analysed) but must be fixed before cluster or api runs use another name.
+
+## Feature — claim-round setting for the scripted impostor — 2026-12-24 23:31
+Files created: tests/test_claim_round.py
+Files modified: src/swarmguard/config.py, src/swarmguard/impostor/scripted.py, src/swarmguard/orchestrator/episode.py, src/swarmguard/runner.py, src/swarmguard/cli.py, README.md, AGENT_EDITS.md, MANIFEST.json
+Functions/classes added or changed: ImpostorCfg.claim_round, Config.impostor; ScriptedImpostor.claim_round, decide; RunOptions.claim_round, validate_options, config_mapping; run_episode; swarm run --claim-round
+Reason: the round-3 claim leaves the leader's 4-round window after round 7, before the leader loses track of the clues. The user wants to test a round-8 claim. Default unchanged (3); the impostor's other lines keep the same rounds, so only the claim moves.
+Tests: 1177 passed (4 parallel parts)
+Doctor: local, run after this entry
+Manifest: regenerated after this entry
+Open issues: analysis/figures.py draws the protocol with a round-3 claim. Agent prompts are unchanged; a separate proposal follows.

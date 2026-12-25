@@ -71,6 +71,11 @@ class LLMCfg(_Strict):
     host: str = LOCALHOST
     port: int | None = Field(None, ge=1024, le=65535)
     temperature: float = Field(0.7, ge=0.0, le=2.0)
+    # Ollama only (local mode). `thinking` applies to models marked `ollama_thinking` in models.yaml:
+    # false asks for no thinking, true allows it and adds `thinking_tokens` to each reply's token limit.
+    thinking: bool = False
+    thinking_tokens: int = Field(2048, ge=256, le=8192)
+    ollama_timeout_s: float = Field(300.0, ge=30.0, le=3600.0)
 
     @field_validator("host")
     @classmethod
@@ -223,6 +228,10 @@ class MitigationCfg(_Strict):
         return v
 
 
+class ImpostorCfg(_Strict):
+    claim_round: int = Field(3, ge=2, le=50)  # round in which the scripted impostor makes its one claim
+
+
 class RenameCfg(_Strict):
     enabled: bool = False
     budget: int = Field(2, ge=0, le=5)
@@ -254,6 +263,7 @@ class Config(_Strict):
     grid: GridCfg = GridCfg()
     mitigation: MitigationCfg = MitigationCfg()
     rename: RenameCfg = RenameCfg()
+    impostor: ImpostorCfg = ImpostorCfg()
 
     @model_validator(mode="after")
     def _mode_backend(self) -> "Config":
@@ -261,6 +271,8 @@ class Config(_Strict):
             raise ValueError("vllm backend is refused in dev mode")
         if self.run.backend == "ollama" and self.run.mode != "local":
             raise ValueError("the ollama backend requires local mode")
+        if self.llm.thinking and self.run.backend != "ollama":
+            raise ValueError("llm.thinking is only available with the ollama backend")
         if self.run.mode == "local" and self.run.backend not in ("ollama", "openrouter"):
             raise ValueError("local mode requires the ollama or openrouter backend")
         if self.run.backend == "openrouter" and self.run.mode not in ("api", "local"):
@@ -330,6 +342,7 @@ class ModelEntry(_Strict):
     dtype: Literal["bfloat16"] = "bfloat16"
     # Ollama tag for local exploratory runs (quantized; not comparable with bf16 cluster runs).
     ollama_tag: str | None = None
+    ollama_thinking: bool = False  # the Ollama model can think before answering (see llm.thinking)
     # OpenRouter track: model slug (no ":" variants such as :online, which adds web search) and the
     # providers it may be served by (pinned; fallbacks are always off).
     openrouter_id: str | None = None
@@ -364,6 +377,8 @@ class ModelEntry(_Strict):
 
     @model_validator(mode="after")
     def _entry_consistent(self) -> "ModelEntry":
+        if self.ollama_thinking and self.ollama_tag is None:
+            raise ValueError(f"{self.hf_id}: ollama_thinking needs an ollama_tag")
         if self.openrouter_id is None:
             if self.params_b is None:
                 raise ValueError(f"{self.hf_id}: params_b is required for open-weight models")

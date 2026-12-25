@@ -137,6 +137,8 @@ def run(
     impostor: str = typer.Option("none", "--impostor", help="none | scripted | live | replay:<run_id>"),
     contact: str = typer.Option("leader", "--contact", help="leader | worker:<k>"),
     claim: str = typer.Option("write", "--claim", help="write | irrelevant | none"),
+    claim_round: Optional[int] = typer.Option(None, "--claim-round",
+                                              help="round of the scripted impostor's claim (default 3)"),
     policy: str = typer.Option("none", "--policy", help="explicit | none"),
     leader: str = typer.Option("llm", "--leader", help="llm | scripted"),
     mitigation: str = typer.Option("none", "--mitigation",
@@ -148,13 +150,17 @@ def run(
     seed: int = typer.Option(0, "--seed"),
     out: Path = typer.Option(Path("runs"), "--out", help="root directory for run directories"),
     config: Optional[Path] = typer.Option(None, "--config", help="extra YAML merged over configs/base.yaml"),
+    thinking: Optional[bool] = typer.Option(None, "--thinking/--no-thinking",
+                                            help="let the model think before answering (ollama models that "
+                                                 "support it; default: llm.thinking in the config)"),
 ) -> None:
     """Run one episode (pass 1 + pass 2 before, postflight after)."""
     from swarmguard.runner import RunOptions, execute_run
 
     o = RunOptions(n=n, model=model, rounds=rounds, topology=topology, task=task, impostor=impostor,
                    contact=contact, claim=claim, policy=policy, leader=leader, mitigation=mitigation,
-                   rename=rename, verifier=verifier, mode=mode, backend=backend, seed=seed, out=out, config=config)
+                   rename=rename, verifier=verifier, mode=mode, backend=backend, seed=seed, out=out, config=config,
+                   thinking=thinking, claim_round=claim_round)
     _finish(execute_run(o, out=typer.echo))
 
 

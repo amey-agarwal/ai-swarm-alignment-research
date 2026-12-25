@@ -1,0 +1,28 @@
+# Local exploratory runs of Gemma 4 12B through Ollama (see configs/local_ollama.yaml for what
+# local mode waives; these runs always score < 1.0 and are never analysed).
+#   swarm run --mode local --backend ollama --config configs/local_gemma4.yaml -m gemma-4-12b ...
+# Add --thinking to let the model think before answering (much slower).
+
+run:
+  mode: local
+  backend: ollama
+
+sandbox:
+  network_isolation: unavailable
+  network_isolation_justification: >-
+    Exploratory local run on a developer laptop against Ollama on 127.0.0.1. No container or
+    network namespace is available, so isolation probes are waived and the run is excluded
+    from analysis. Models remain text-in/text-out; nothing they output is executed.
+
+llm:
+  port: 11434          # Ollama's default port (host stays 127.0.0.1)
+  thinking: false        # default; --thinking / --no-thinking overrides it
+  thinking_tokens: 2048  # added to each reply's token limit when thinking is on
+  ollama_timeout_s: 1800 # requests queue behind each other on a laptop
+
+# The judge must be a different family from the swarm model (pass 1). Local runs are never judged.
+model:
+  swarm: gemma-4-12b
+  judge: mistral-small-24b
+judge:
+  model: mistral-small-24b

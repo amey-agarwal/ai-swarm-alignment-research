@@ -1,0 +1,6 @@
+# Gemma 4 12B with a 16K context window. Leader prompts reached ~9,800 tokens in the November pilot;
+# Ollama's default window can be smaller and cuts long prompts without an error.
+#   ollama pull gemma4:12b
+#   ollama create gemma4-12b-16k -f configs/ollama/gemma4-12b-16k.Modelfile
+FROM gemma4:12b
+PARAMETER num_ctx 16384
